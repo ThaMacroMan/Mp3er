@@ -72,6 +72,20 @@ const findFfmpegLocation = async (): Promise<string | null> => {
 const YTDLP_UNAVAILABLE_MSG =
   "Conversion is not available on this server: yt-dlp (and ffmpeg) must be installed. Deploy on a VPS, Docker, or a host that includes these tools—typical serverless platforms (e.g. Vercel) do not.";
 
+/** Optional cookie args for age-restricted / login-required videos. Set env YTDLP_COOKIES_FROM_BROWSER (e.g. chrome, edge, firefox) or YTDLP_COOKIES_FILE (path to cookies.txt). */
+function getCookieArgs(): string[] {
+  const args: string[] = [];
+  const fromBrowser = process.env.YTDLP_COOKIES_FROM_BROWSER?.trim();
+  if (fromBrowser) {
+    args.push("--cookies-from-browser", fromBrowser);
+  }
+  const cookieFile = process.env.YTDLP_COOKIES_FILE?.trim();
+  if (cookieFile) {
+    args.push("--cookies", cookieFile);
+  }
+  return args;
+}
+
 function wrapSpawnReject(
   reject: (err: Error) => void,
   fallbackMessage: string,
@@ -118,8 +132,10 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    const cookieArgs = getCookieArgs();
     const titleOutput = await new Promise<string>((resolve, reject) => {
       const getTitleProcess = spawn(ytdlpCmd, [
+        ...cookieArgs,
         "--get-title",
         "--no-playlist",
         url,
@@ -173,6 +189,7 @@ export async function POST(request: NextRequest) {
 
       await new Promise<void>((resolve, reject) => {
         const ytdlpProcess = spawn(ytdlpCmd, [
+          ...cookieArgs,
           "-f",
           "bestaudio",
           "--no-playlist",
