@@ -6,6 +6,27 @@ import path from 'path';
 
 export const runtime = 'nodejs';
 
+let conversionAvailableCache: { ok: boolean; at: number } | null = null;
+const CACHE_MS = 60_000; // 1 min
+
+async function checkConversionAvailable(): Promise<boolean> {
+  if (
+    conversionAvailableCache &&
+    Date.now() - conversionAvailableCache.at < CACHE_MS
+  ) {
+    return conversionAvailableCache.ok;
+  }
+  const hasFfmpeg = (await findFfmpegLocation()) !== null;
+  const hasYtdlp = await new Promise<boolean>((resolve) => {
+    const p = spawn('yt-dlp', ['--version']);
+    p.on('error', () => resolve(false));
+    p.on('close', (code, _signal) => resolve(code === 0));
+  });
+  const ok = hasFfmpeg && hasYtdlp;
+  conversionAvailableCache = { ok, at: Date.now() };
+  return ok;
+}
+
 const isValidYouTubeUrl = (url: string): boolean => {
   const patterns = [
     /^(https?:\/\/)?(www\.)?youtube\.com\/watch\?v=[\w-]+/,
@@ -42,6 +63,34 @@ const findFfmpegLocation = async (): Promise<string | null> => {
   return null;
 };
 
+const YTDLP_UNAVAILABLE_MSG =
+  'Conversion is not available on this server: yt-dlp (and ffmpeg) must be installed. Deploy on a VPS, Docker, or a host that includes these tools—typical serverless platforms (e.g. Vercel) do not.';
+
+function wrapSpawnReject(reject: (err: Error) => void, fallbackMessage: string) {
+  return (err: NodeJS.ErrnoException) => {
+    const message =
+      err?.code === 'ENOENT'
+        ? YTDLP_UNAVAILABLE_MSG
+        : err?.message || fallbackMessage;
+    reject(new Error(message));
+  };
+}
+
+export async function GET() {
+  try {
+    const available = await checkConversionAvailable();
+    return NextResponse.json({
+      conversionAvailable: available,
+      ...(available ? {} : { reason: YTDLP_UNAVAILABLE_MSG }),
+    });
+  } catch {
+    return NextResponse.json({
+      conversionAvailable: false,
+      reason: YTDLP_UNAVAILABLE_MSG,
+    });
+  }
+}
+
 export async function POST(request: NextRequest) {
   try {
     const { url } = await request.json();
@@ -75,9 +124,7 @@ export async function POST(request: NextRequest) {
         resolve(output.trim() || 'download');
       });
 
-      getTitleProcess.on('error', () => {
-        reject(new Error('yt-dlp process failed'));
-      });
+      getTitleProcess.on('error', wrapSpawnReject(reject, 'yt-dlp process failed'));
     });
 
     const sanitizedTitle = titleOutput
@@ -90,9 +137,9 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(
         {
           error:
-            'FFmpeg is required for MP3 conversion. Install it (macOS: `brew install ffmpeg`) and restart the Next.js server.',
+            'FFmpeg is required for MP3 conversion. Install it (e.g. macOS: brew install ffmpeg) on the server. On most hosted platforms (Vercel, etc.) conversion is not available—use a VPS or Docker.',
         },
-        { status: 500 }
+        { status: 503 }
       );
     }
 
@@ -127,9 +174,7 @@ export async function POST(request: NextRequest) {
           resolve();
         });
 
-        ytdlpProcess.on('error', () => {
-          reject(new Error('yt-dlp process failed'));
-        });
+        ytdlpProcess.on('error', wrapSpawnReject(reject, 'yt-dlp process failed'));
       });
 
       const files = await readdir(tempDir);
@@ -154,10 +199,12 @@ export async function POST(request: NextRequest) {
       await rm(tempDir, { recursive: true, force: true });
     }
   } catch (error: any) {
+    const message = error?.message || 'Failed to convert video';
+    const unavailable = message === YTDLP_UNAVAILABLE_MSG;
     console.error('Conversion error:', error);
     return NextResponse.json(
-      { error: error.message || 'Failed to convert video' },
-      { status: 500 }
+      { error: message },
+      { status: unavailable ? 503 : 500 }
     );
   }
 }

@@ -41,6 +41,14 @@ export default function Home() {
   const [audioUrl, setAudioUrl] = useState<string | null>(null);
   const [filename, setFilename] = useState('');
   const [blocks, setBlocks] = useState<FallingBlock[]>([]);
+  const [conversionAvailable, setConversionAvailable] = useState<boolean | null>(null);
+
+  useEffect(() => {
+    fetch('/api/convert')
+      .then((r) => r.json())
+      .then((data) => setConversionAvailable(data.conversionAvailable === true))
+      .catch(() => setConversionAvailable(false));
+  }, []);
 
   useEffect(() => {
     const isNarrow = typeof window !== 'undefined' && window.innerWidth < 640;
@@ -208,6 +216,13 @@ export default function Home() {
               ▼ YOUTUBE TO MP3 ▼
             </p>
 
+            {conversionAvailable === false && (
+              <div className="mb-4 px-4 py-3 bg-amber-900/80 border-2 border-amber-500 text-amber-200 text-xs tracking-wider"
+                   style={{ fontFamily: 'var(--font-retro), monospace' }}>
+                ⚠ CONVERSION UNAVAILABLE ON THIS SERVER — yt-dlp and ffmpeg must be installed (e.g. run locally or on a VPS/Docker).
+              </div>
+            )}
+
             <div className="space-y-4">
               <div className="relative"
                    style={{
@@ -240,7 +255,8 @@ export default function Home() {
               {status === 'idle' && (
                 <button
                   onClick={handleConvert}
-                  className="w-full min-h-[48px] py-3 bg-gradient-to-b from-pink-500 to-pink-700 hover:from-pink-400 hover:to-pink-600 text-white font-bold border-2 border-pink-300 transition-all text-xs tracking-widest active:translate-y-1"
+                  disabled={conversionAvailable === false}
+                  className="w-full min-h-[48px] py-3 bg-gradient-to-b from-pink-500 to-pink-700 hover:from-pink-400 hover:to-pink-600 disabled:from-gray-600 disabled:to-gray-700 disabled:cursor-not-allowed text-white font-bold border-2 border-pink-300 transition-all text-xs tracking-widest active:translate-y-1"
                   style={{ 
                     fontFamily: 'var(--font-retro), monospace',
                     boxShadow: 'inset -4px -4px 0 rgba(0,0,0,0.4), inset 4px 4px 0 rgba(255,255,255,0.25), 0 6px 0 #831843, 0 8px 12px rgba(0,0,0,0.6)'
