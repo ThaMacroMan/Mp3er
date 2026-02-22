@@ -42,7 +42,8 @@ audio::-webkit-media-controls-panel {
 
 audio::-webkit-media-controls-play-button {
   background: linear-gradient(135deg, #ec4899, #a855f7);
-  border-radius: 0;
+  border-radius: 50%;
+  color: #fff;
 }
 
 audio::-webkit-media-controls-current-time-display,

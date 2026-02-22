@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 
 type ConversionState = 'idle' | 'converting' | 'error' | 'success';
 
@@ -41,7 +41,12 @@ export default function Home() {
   const [audioUrl, setAudioUrl] = useState<string | null>(null);
   const [filename, setFilename] = useState('');
   const [blocks, setBlocks] = useState<FallingBlock[]>([]);
+  const [pressedBlockId, setPressedBlockId] = useState<number | null>(null);
   const [conversionAvailable, setConversionAvailable] = useState<boolean | null>(null);
+  const [isPlaying, setIsPlaying] = useState(false);
+  const [currentTime, setCurrentTime] = useState(0);
+  const [duration, setDuration] = useState(0);
+  const audioRef = useRef<HTMLAudioElement>(null);
 
   useEffect(() => {
     fetch('/api/convert')
@@ -68,6 +73,17 @@ export default function Home() {
     }
     setBlocks(blockList);
   }, []);
+
+  const handleArtistClick = (artistName: string, blockId: number) => {
+    setPressedBlockId(blockId);
+    window.setTimeout(() => {
+      setPressedBlockId((current) => (current === blockId ? null : current));
+    }, 180);
+
+    const searchQuery = encodeURIComponent(`${artistName} official song`);
+    const youtubeSearchUrl = `https://www.youtube.com/results?search_query=${searchQuery}`;
+    window.open(youtubeSearchUrl, '_blank', 'noopener,noreferrer');
+  };
 
   const handleConvert = async () => {
     if (!url.trim()) {
@@ -139,11 +155,15 @@ export default function Home() {
     >
       <div className="absolute inset-0 bg-gradient-to-b from-[#0f0f23] via-[#1a0a2e] to-[#000]" />
       
-      <div className="absolute inset-0 overflow-hidden pointer-events-none">
+      <div className="absolute inset-0 overflow-hidden pointer-events-none z-0">
         {blocks.map((block) => (
-          <div
+          <button
             key={block.id}
-            className="falling-block absolute font-bold select-none text-[9px] sm:text-[11px] px-1.5 py-0.5 sm:px-2.5 sm:py-1.5"
+            type="button"
+            onClick={() => handleArtistClick(block.name, block.id)}
+            aria-label={`Search ${block.name} on YouTube`}
+            title={`Search ${block.name} on YouTube`}
+            className="falling-block absolute font-bold select-none text-[9px] sm:text-[11px] px-1.5 py-0.5 sm:px-2.5 sm:py-1.5 pointer-events-auto cursor-pointer focus:outline-none focus:ring-2 focus:ring-white/70 transition duration-100 active:scale-95 active:brightness-110"
             style={{
               left: `${block.left}%`,
               animationDelay: `${block.delay}s`,
@@ -154,15 +174,19 @@ export default function Home() {
               color: block.color.text,
               border: '3px solid',
               borderColor: 'rgba(255,255,255,0.4) transparent rgba(0,0,0,0.5) transparent',
-              boxShadow: `inset -3px -3px 0 rgba(0,0,0,0.5), inset 3px 3px 0 rgba(255,255,255,0.3), 0 0 20px ${block.color.glow}, 0 4px 8px rgba(0,0,0,0.5)`,
+              boxShadow:
+                pressedBlockId === block.id
+                  ? `inset 2px 2px 0 rgba(0,0,0,0.45), inset -2px -2px 0 rgba(255,255,255,0.2), 0 0 22px ${block.color.glow}, 0 1px 3px rgba(0,0,0,0.6)`
+                  : `inset -3px -3px 0 rgba(0,0,0,0.5), inset 3px 3px 0 rgba(255,255,255,0.3), 0 0 20px ${block.color.glow}, 0 4px 8px rgba(0,0,0,0.5)`,
+              transform: pressedBlockId === block.id ? 'translateY(2px) scale(0.96)' : undefined,
             }}
           >
             {block.name}
-          </div>
+          </button>
         ))}
       </div>
       
-      <div className="absolute inset-0 opacity-10">
+      <div className="absolute inset-0 opacity-10 pointer-events-none z-0">
         <svg className="w-full h-full">
           <defs>
             <pattern id="grid" width="60" height="60" patternUnits="userSpaceOnUse">
@@ -173,7 +197,7 @@ export default function Home() {
         </svg>
       </div>
 
-      <div className="absolute bottom-0 left-0 right-0 h-48 bg-gradient-to-t from-black via-black/80 to-transparent" />
+      <div className="absolute bottom-0 left-0 right-0 h-48 bg-gradient-to-t from-black via-black/80 to-transparent pointer-events-none z-0" />
 
       <main className="relative z-10 w-full max-w-lg">
         <div className="relative">
@@ -296,9 +320,71 @@ export default function Home() {
                        style={{
                          boxShadow: 'inset -3px -3px 0 rgba(0,0,0,0.4), inset 3px 3px 0 rgba(255,255,255,0.1), 0 0 20px rgba(168,85,247,0.3)'
                        }}>
-                    <audio controls className="w-full h-10" src={audioUrl}>
-                      Your browser does not support the audio element.
-                    </audio>
+                    <audio
+                      ref={audioRef}
+                      className="hidden"
+                      src={audioUrl}
+                      onPlay={() => setIsPlaying(true)}
+                      onPause={() => setIsPlaying(false)}
+                      onTimeUpdate={() => setCurrentTime(audioRef.current?.currentTime ?? 0)}
+                      onLoadedMetadata={() => setDuration(audioRef.current?.duration ?? 0)}
+                      onEnded={() => setIsPlaying(false)}
+                    />
+                    <div className="flex items-center gap-3">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const el = audioRef.current;
+                          if (!el) return;
+                          if (isPlaying) el.pause();
+                          else el.play();
+                        }}
+                        className="flex-shrink-0 w-10 h-10 rounded-full flex items-center justify-center bg-gradient-to-b from-pink-500 to-purple-600 text-white border-2 border-pink-300"
+                        style={{
+                          boxShadow: 'inset -2px -2px 0 rgba(0,0,0,0.3), inset 2px 2px 0 rgba(255,255,255,0.2), 0 0 12px rgba(168,85,247,0.5)',
+                          fontFamily: 'var(--font-retro), monospace',
+                        }}
+                        aria-label={isPlaying ? 'Pause' : 'Play'}
+                      >
+                        {isPlaying ? (
+                          <span className="flex gap-0.5" style={{ marginLeft: 0 }}>
+                            <span className="w-1.5 h-3 bg-current rounded-sm" />
+                            <span className="w-1.5 h-3 bg-current rounded-sm" />
+                          </span>
+                        ) : (
+                          <span
+                            className="block border-transparent border-l-white"
+                            style={{
+                              width: 0,
+                              height: 0,
+                              borderWidth: '8px 0 8px 14px',
+                              borderLeftColor: 'currentColor',
+                              marginLeft: '4px',
+                            }}
+                          />
+                        )}
+                      </button>
+                      <span className="text-pink-300 text-xs tabular-nums min-w-[4rem]"
+                            style={{ fontFamily: 'var(--font-retro), monospace' }}>
+                        {Math.floor(currentTime / 60)}:{String(Math.floor(currentTime % 60)).padStart(2, '0')}
+                        {Number.isFinite(duration) && duration > 0 ? ` / ${Math.floor(duration / 60)}:${String(Math.floor(duration % 60)).padStart(2, '0')}` : ''}
+                      </span>
+                      <input
+                        type="range"
+                        min={0}
+                        max={duration || 100}
+                        value={currentTime}
+                        onChange={(e) => {
+                          const el = audioRef.current;
+                          if (el) {
+                            const t = Number(e.target.value);
+                            el.currentTime = t;
+                            setCurrentTime(t);
+                          }
+                        }}
+                        className="flex-1 h-2 accent-pink-500 rounded bg-black/50"
+                      />
+                    </div>
                   </div>
 
                   <p className="text-pink-300 text-xs text-center truncate tracking-wider"
